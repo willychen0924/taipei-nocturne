@@ -112,6 +112,14 @@ footer{justify-content:center;gap:6px;padding:7px 10px 14px;flex-wrap:wrap}aside
 @media(max-width:790px),(max-height:540px){#tempo #playback{grid-template-columns:repeat(4,32px);margin-left:1px}#tempo #playback button{min-height:31px;font-size:13px}}
 @media(max-width:670px),(max-width:740px) and (orientation:portrait){#tempo{grid-template-columns:1fr 1fr minmax(130px,41%)}#tempo #playback{grid-template-columns:repeat(4,1fr);margin-left:0}}
 @media(max-width:359px){#tempo{grid-template-columns:1fr 1fr 116px}#tempo #playback button{font-size:12px}}
+.host-skills{margin:4px 0 0}
+.dispatch{display:grid;grid-template-columns:minmax(44px,.62fr) repeat(2,minmax(0,1fr));align-items:stretch;gap:7px;margin-top:10px}
+.dispatch.seated{grid-template-columns:1fr 1.85fr}
+.dispatch button{min-width:0;padding:5px 2px;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums}
+.dispatch .to-room span{display:block;margin-top:2px;font-size:12px;font-weight:450;color:#a8d4ce}
+.dispatch .to-room:disabled{background:#2c2637;color:#bfb7cb;opacity:1}
+.dispatch .to-room:disabled span{color:#c7b9b1}
+#panel .dispatch .to-room.lit:hover{background:#23524d;border-color:#7acbb9a8;color:#d9fff7}
 html,body{overscroll-behavior-x:none}
 #view,#gl{overscroll-behavior:contain;touch-action:none}
 @media(max-width:470px){.stage nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}}
@@ -785,7 +793,7 @@ function act(raw){
  if(key==='new'&&confirmReset){S=fresh(restartKind==='replay'?S.startSeed:restartKind==='fixed'?161203:undefined);resetView()}
  else if(key==='resume')paused=false;
  else if(key==='tab'){tab=a;confirmReset=false}
- else if(key==='staffroom'){active=i;request()}
+
  else if(key==='zoomroom'){focusRoom(i);return}
  else if(key==='focus'){select(i);tab='room'}
  else if(key==='auto')S.autoServe=!S.autoServe;
@@ -813,12 +821,9 @@ function act(raw){
   if(key==='seat')seat(i,j);
   if(key==='order')order(r,a);
   if(key==='rest'&&S.staffRoom[i]>=0){let source=S.rooms[S.staffRoom[i]];if(rest(source,i))source.manualVacancy=true}
-  if(key==='send')addStaff(r,i);
+  if(key==='send'||key==='switch')dispatchTo(i,j,key==='switch');
   if(key==='break'&&!S.away[i]&&S.staffRoom[i]===-1&&S.transfer[i]===-1&&!(S.moves[staff[i]]?.until>S.real))S.breaks[i]=!S.breaks[i];
   if(key==='cancelmove')S.transfer[i]=-1;
-  if(key==='switch'&&S.staffRoom[i]===1-active&&r.state==='busy'&&S.energy[i]>=20&&canFit(r)){
-   if(rest(S.rooms[1-active],i)){S.rooms[1-active].manualVacancy=true;S.transfer[i]=active;log(names[i]+' 轉檯至 '+label[active])}
-  }
   if(key==='renew')renew(r);
   if(key==='out'&&r.state==='busy'&&S.time>=r.joined+30)checkout(r,'主動結帳');
   if(key==='extend'){
@@ -866,21 +871,53 @@ function startDesk(){
  '<p class="sub">'+(S.on.some(Boolean)?'含 '+S.on.filter(Boolean).length+' 人底薪、外場、租金和水電。'+(S.autoDesk?'客人等候 7 分鐘後自動帶位。':'請在櫃檯手動安排帶位。'):'請先到排班頁選擇人員。')+'</p>'+stock()+q.map(g=>guest(g)).join('')+
  box(staticMode?'<h3>靜態預覽</h3><p>拖曳平移，滾輪縮放。雙擊回全店。請使用支援 WebGL 2 的瀏覽器來旋轉 3D 場景。</p>':'<h3>全店操作</h3><p>單擊包廂看帳單，雙擊拉近。點小姐排檯，點客人看需求。按「全店」回到俯視。</p><small>拖曳平移，雙擊空白處回全店。Magic Mouse 單指左右滑動旋轉，上下滑動縮放。按住約 0.3 秒再拖曳可旋轉、調整俯角，也可用 Q、E 旋轉。</small>')+btn('reset','重新開始七晚',true,'wide')+btn('fixed','載入測試局 161203',true,'wide')
 }
+// The target is part of the action, independent of the room in the camera or accounts tab.
+function blockedReason(k,j){
+ const dest=S.rooms[j];
+ if(!dest||!S.on[k]||S.away[k]||S.breaks[k]||S.transfer[k]>=0||S.staffRoom[k]===j)return '無法派遣';
+ if(S.moves[staff[k]]?.until>S.real)return '移動中';
+ if(S.energy[k]<20)return '體力不足';
+ if(dest.state!=='busy')return ({free:'空房',seating:'帶位中',leaving:'散場中',clean:'清潔中'})[dest.state]||'暫停接待';
+ if(!canFit(dest))return reservedCount(dest)?'含預留已滿':'已滿檯';
+ return ''
+}
+function dispatchTo(k,j,transfer){
+ const from=S.staffRoom[k];
+ if(transfer!==(from>=0)||blockedReason(k,j))return;
+ if(!transfer){addStaff(S.rooms[j],k);return}
+ const source=S.rooms[from];
+ if(!rest(source,k))return;
+ source.manualVacancy=true;
+ S.transfer[k]=j;
+ log(names[k]+' 轉檯至 '+label[j])
+}
+function hostActions(k){
+ if(!S.on[k]||S.away[k])return '';
+ if(S.transfer[k]>=0)return btn('cancelmove_'+k,'取消轉檯',true,'wide');
+ if(S.breaks[k])return btn('break_'+k,'回來等檯',true,'wide');
+ const from=S.staffRoom[k],seated=from>=0,moving=S.moves[staff[k]]?.until>S.real;
+ function target(j){
+  const dest=S.rooms[j],reason=blockedReason(k,j),left=roomLimit-dest.crew.length-reservedCount(dest);
+  const name=(seated?'轉檯至 ':'上檯 ')+label[j].slice(0,2);
+  const note=reason||label[j].slice(3)+' · 餘 '+left+' 位';
+  return btn((seated?'switch_':'send_')+k+'_'+j,name+'<span>'+note+'</span>',!reason,'to-room'+(reason?'':' lit'))
+ }
+ const other=seated?btn('rest_'+k,'下檯',!moving,'subtle'):btn('break_'+k,'休息',!moving,'subtle');
+ return '<div class="dispatch'+(seated?' seated':'')+'">'+other+(seated?target(1-from):target(0)+target(1))+'</div>'
+}
 function teamCards(){
- let live=S.mode==='live';
+ const live=S.mode==='live';
  return title(live?'在店 '+inHouse()+' 人　／　出場 '+S.away.filter(Boolean).length+' 人':'上班名單　/　'+S.on.filter(Boolean).length+' 人',live?'排檯':'今晚誰上班？')+
- (live?'<div class="grid">'+[0,1].map(j=>btn('staffroom_'+j,label[j],true,j===active?'lit':'')).join('')+'</div>':'<p class="sub">今晚底薪 '+money(shiftCost())+'，營業後另付實收 18% 抽成，外場加派費另計。排休者可保留體力。</p>')+
- (live?('<p class="sub">'+label[active]+'　坐檯 '+S.rooms[active].crew.length+' / 4'+(reservedCount(S.rooms[active])?'　轉入中 '+reservedCount(S.rooms[active]):canFit(S.rooms[active])?'':'　已滿')+'　·　等檯 '+staffIds.filter(awake).length+' 位</p>'+jobsPanel()):box(row('<strong>加派第二位服務生</strong>',btn('hire',S.extra?'✓ 已加派':'加派 $480',true,S.extra?'lit':''))+'<small>兩房可同時出餐，共用一個備餐台。9.5 分鐘內送達，該筆多收 $320。</small>'))+
+ (live?jobsPanel():'<p class="sub">今晚底薪 '+money(shiftCost())+'，營業後另付實收 18% 抽成，外場加派費另計。排休者可保留體力。</p>'+
+ box(row('<strong>加派第二位服務生</strong>',btn('hire',S.extra?'✓ 已加派':'加派 $480',true,S.extra?'lit':''))+'<small>兩房可同時出餐，共用一個備餐台。9.5 分鐘內送達，該筆多收 $320。</small>'))+
  team.map(([n,special,talent,look,drink,talk,vibe,limits,salary],k)=>{
-  let r=S.staffRoom[k],moving=S.moves[staff[k]]?.until>S.real;
-  let status=S.away[k]?'出場 · '+awayLabel(S.away[k]):!S.on[k]?'排休':S.transfer[k]>=0?'轉檯至 '+label[S.transfer[k]]:moving?'移動中':r>=0?label[r]+' · 坐檯中':S.breaks[k]||S.energy[k]<20?'休息中':'等檯中';
-  let canJoin=S.rooms[active].state==='busy'&&canFit(S.rooms[active]);
-  let action=!live?btn('shift_'+k,S.on[k]?'✓ 已排班':'排入班表',true,S.on[k]?'lit':''):!S.on[k]||S.away[k]?'':S.transfer[k]>=0?btn('cancelmove_'+k,'取消轉檯'):r>=0?
-  (r!==active?btn('switch_'+k,'轉檯至 0'+(8+active),canJoin&&!moving&&S.energy[k]>=20,'lit'):'')+btn('rest_'+k,'下檯',!moving,'subtle'):
-  S.breaks[k]?btn('break_'+k,'回來等檯',!moving):btn('break_'+k,'休息',!moving,'subtle')+btn('send_'+k,'上檯 0'+(8+active),awake(k)&&canJoin,'lit');
-  return box(row('<span id="staff'+k+'" class="idcard"><img alt="" width="48" height="48" src="'+portraits[k]+'"><strong>'+n+(canGo(k)?' · S':'')+'　'+talent+'</strong></span>','<small>'+(live?status:money(salary))+'</small>')+meter('體力',S.energy[k],S.energy[k]<20?'#ff9769':'#7fd7c8')+
-   '<div class="meta">外貌 '+look+'　酒量 '+drink+'　談吐 '+talk+'　氣氛 '+vibe+'</div><div class="row"><small>'+limits+(canGo(k)?' · 可出場':'')+'</small>'+action+'</div>')
- }).join('')+'<p class="sub">每間最多 4 位，全店共 6 位。S 為可出場人員，客人結帳後才可能帶一位離店。體力低於 20 無法上檯。轉檯會經過等檯區，休息中可按「回來等檯」恢復派遣。</p>'
+  const r=S.staffRoom[k],moving=S.moves[staff[k]]?.until>S.real;
+  const status=S.away[k]?'出場 · '+awayLabel(S.away[k]):!S.on[k]?'排休':S.transfer[k]>=0?'轉檯至 '+label[S.transfer[k]]:moving?(r>=0?'前往 '+label[r]:'返回等檯區'):r>=0?label[r]+' · 坐檯中':S.breaks[k]?'休息中':S.energy[k]<20?'恢復體力中':'等檯中';
+  const details='<small>'+limits+(canGo(k)?' · 可出場':'')+'</small>';
+  const action=live?'<div class="host-skills">'+details+'</div>'+hostActions(k):'<div class="row">'+details+btn('shift_'+k,S.on[k]?'✓ 已排班':'排入班表',true,S.on[k]?'lit':'')+'</div>';
+  return box(row('<span id="staff'+k+'" class="idcard"><img alt="" width="48" height="48" src="'+portraits[k]+'"><strong>'+n+(canGo(k)?' · S':'')+'　'+talent+'</strong></span>','<small>'+(live?status:money(salary))+'</small>')+meter('體力',Math.floor(S.energy[k]),S.energy[k]<20?'#ff9769':'#7fd7c8')+
+   '<div class="meta">外貌 '+look+'　酒量 '+drink+'　談吐 '+talk+'　氣氛 '+vibe+'</div>'+action)
+ }).join('')+'<p class="sub">每間包廂最多 4 位，轉檯中的人也會預留座位。體力至少 20 才能上檯或轉檯。S 級可在客人結帳後出場。</p>'
 }
 function upgrades(){
  return title('本週保留　/　'+(S.build?'今晚已施工':'今晚可施工一次'),'設備投資')+
@@ -1019,7 +1056,7 @@ function paint(force=false){
  }
  for(let i=0;i<2;i++){
   let r=S.rooms[i],b=$('r'+i);b.disabled=demo>=0&&i===1;
-  b.textContent=label[i]+(demo>=0||S.mode!=='live'?'':r.state==='free'?' · 空':r.state==='clean'?' · 整':r.wants?' •':' · 客');pressed(b,(tab==='room'||tab==='roster'||demo>=0)&&i===(demo>=0?0:active))
+  b.textContent=label[i]+(demo>=0||S.mode!=='live'?'':r.state==='free'?' · 空':r.state==='clean'?' · 整':r.wants?' •':' · 客');pressed(b,(tab==='room'||demo>=0)&&i===(demo>=0?0:active))
  }
  pressed($('map'),map&&station===8&&zoom===1);
  let phase=demo>=0?'demo':S.mode==='welcome'?'setup':S.mode+(S.check?'inspect':paused?'pause':String(active));
